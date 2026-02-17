@@ -13,7 +13,10 @@ import {
   Clock,
   Calendar,
   Upload,
-  Sparkles
+  Sparkles,
+  CreditCard,
+  Banknote,
+  Info
 } from 'lucide-react'
 
 // Material coefficients for pricing
@@ -43,6 +46,7 @@ export default function Home() {
   const [selectedDate, setSelectedDate] = useState('')
   const [selectedTime, setSelectedTime] = useState('')
   const [address, setAddress] = useState('')
+  const [payoutMethod, setPayoutMethod] = useState<'cash' | 'credit'>('cash')
   const fileInputRef = useRef<HTMLInputElement>(null)
 
   // Mock balance
@@ -54,6 +58,13 @@ export default function Home() {
   // Calculate value
   const materialCoef = MATERIAL_COEFFICIENTS[material] || MATERIAL_COEFFICIENTS[customMaterial ? 'Other' : ''] || 0
   const estimatedValue = materialCoef * weightInLbs
+  const guaranteedMinimum = estimatedValue * 0.7
+  const creditValue = estimatedValue * 1.1
+
+  // Pickup fee logic: free if estimated payout > $40, otherwise $10
+  const qualifiesForFreePickup = estimatedValue > 40
+  const pickupFee = qualifiesForFreePickup ? 0 : 10
+  const finalPayout = payoutMethod === 'credit' ? creditValue : estimatedValue
 
   const handlePhotoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
@@ -94,6 +105,7 @@ export default function Home() {
     setSelectedDate('')
     setSelectedTime('')
     setAddress('')
+    setPayoutMethod('cash')
   }
 
   // Generate next 7 days
@@ -164,7 +176,7 @@ export default function Home() {
       {/* Select Type Modal */}
       {step === 'selectType' && (
         <div className="fixed inset-0 bg-black/80 backdrop-blur-sm flex items-end justify-center z-50">
-          <div className="bg-dark-900 w-full max-w-lg rounded-t-3xl p-6 slide-up">
+          <div className="bg-dark-900 w-full max-w-lg rounded-t-3xl p-6 slide-up max-h-[85vh] overflow-y-auto">
             <div className="flex items-center justify-between mb-6">
               <h2 className="text-xl font-semibold">Choose an Option</h2>
               <button 
@@ -186,7 +198,7 @@ export default function Home() {
                       : 'text-dark-400 hover:text-white'
                   }`}
                 >
-                  Pay $5 for Pickup
+                  Pay $10 for Pickup
                 </button>
                 <button
                   onClick={() => setPayForPickup(false)}
@@ -201,11 +213,18 @@ export default function Home() {
               </div>
             </div>
 
-            <p className="text-dark-400 text-sm text-center mb-6">
+            <p className="text-dark-400 text-sm text-center mb-4">
               {payForPickup 
-                ? "We'll pick up your clothes for a $5 fee" 
+                ? "We'll pick up your clothes for a $10 fee" 
                 : "We'll pay you for your quality used clothing"}
             </p>
+
+            <div className="flex items-start gap-2 bg-dark-800/60 rounded-xl p-3 mb-6">
+              <Info className="w-4 h-4 text-primary-500 flex-shrink-0 mt-0.5" />
+              <p className="text-dark-400 text-xs leading-relaxed">
+                Free pickup on sell-back orders over $40. There&apos;s also a dropbox at Ruggles if you prefer not to schedule a pickup!
+              </p>
+            </div>
 
             <button
               onClick={handleContinueFromType}
@@ -395,9 +414,46 @@ export default function Home() {
                   <DollarSign className="w-8 h-8 text-primary-500" />
                   <span className="text-5xl font-bold text-white">{estimatedValue.toFixed(2)}</span>
                 </div>
-                <p className="text-dark-400 text-xs mt-3">
+                <p className="text-primary-400/70 text-sm mt-1">
+                  Guaranteed minimum: ${guaranteedMinimum.toFixed(2)}
+                </p>
+                <p className="text-dark-400 text-xs mt-2">
                   Based on {weight.toFixed(1)} {unit} of {material === 'Other' ? customMaterial || 'mixed' : material}
                 </p>
+
+                {/* Cash vs Credit Toggle */}
+                <div className="mt-4 pt-4 border-t border-primary-800/50">
+                  <p className="text-xs text-dark-400 mb-3 uppercase tracking-wider">Payout Method</p>
+                  <div className="bg-dark-900/60 rounded-xl p-1 grid grid-cols-2 gap-1">
+                    <button
+                      onClick={() => setPayoutMethod('cash')}
+                      className={`py-3 px-3 rounded-lg text-sm font-medium transition-all flex items-center justify-center gap-2 ${
+                        payoutMethod === 'cash'
+                          ? 'bg-primary-600 text-white'
+                          : 'text-dark-400 hover:text-white'
+                      }`}
+                    >
+                      <Banknote className="w-4 h-4" />
+                      Cash
+                    </button>
+                    <button
+                      onClick={() => setPayoutMethod('credit')}
+                      className={`py-3 px-3 rounded-lg text-sm font-medium transition-all flex items-center justify-center gap-2 ${
+                        payoutMethod === 'credit'
+                          ? 'bg-primary-600 text-white'
+                          : 'text-dark-400 hover:text-white'
+                      }`}
+                    >
+                      <CreditCard className="w-4 h-4" />
+                      Credit +10%
+                    </button>
+                  </div>
+                  {payoutMethod === 'credit' && (
+                    <p className="text-primary-400 text-sm font-medium mt-2 fade-in">
+                      Credit value: ${creditValue.toFixed(2)}
+                    </p>
+                  )}
+                </div>
               </div>
             )}
           </div>
@@ -433,17 +489,33 @@ export default function Home() {
 
           <div className="flex-1 overflow-y-auto space-y-6">
             {/* Summary */}
-            <div className="bg-dark-800/50 border border-dark-700 rounded-2xl p-4">
+            <div className="bg-dark-800/50 border border-dark-700 rounded-2xl p-4 space-y-3">
               {payForPickup ? (
                 <div className="flex items-center justify-between">
                   <span className="text-dark-400">Pickup Fee</span>
-                  <span className="text-xl font-semibold text-white">-$5.00</span>
+                  <span className="text-xl font-semibold text-white">-$10.00</span>
                 </div>
               ) : (
-                <div className="flex items-center justify-between">
-                  <span className="text-dark-400">You&apos;ll Receive</span>
-                  <span className="text-xl font-semibold text-primary-500">+${estimatedValue.toFixed(2)}</span>
-                </div>
+                <>
+                  <div className="flex items-center justify-between">
+                    <span className="text-dark-400">You&apos;ll Receive ({payoutMethod === 'credit' ? 'Credit' : 'Cash'})</span>
+                    <span className="text-xl font-semibold text-primary-500">+${finalPayout.toFixed(2)}</span>
+                  </div>
+                  <div className="flex items-center justify-between pt-2 border-t border-dark-700">
+                    <span className="text-dark-400 text-sm">Pickup Fee</span>
+                    {qualifiesForFreePickup ? (
+                      <span className="text-sm font-medium text-primary-500">FREE</span>
+                    ) : (
+                      <span className="text-sm font-medium text-white">-$10.00</span>
+                    )}
+                  </div>
+                  {!qualifiesForFreePickup && (
+                    <div className="flex items-start gap-2 bg-dark-900/60 rounded-lg p-2.5">
+                      <Info className="w-3.5 h-3.5 text-dark-400 flex-shrink-0 mt-0.5" />
+                      <p className="text-dark-500 text-xs">Dropbox available at Ruggles to avoid the fee!</p>
+                    </div>
+                  )}
+                </>
               )}
             </div>
 
@@ -540,15 +612,23 @@ export default function Home() {
               <span className="text-dark-300">{address}</span>
             </div>
             {!payForPickup && (
-              <div className="flex items-center justify-between pt-3 border-t border-dark-700">
-                <span className="text-dark-400">Earnings</span>
-                <span className="text-lg font-semibold text-primary-500">+${estimatedValue.toFixed(2)}</span>
-              </div>
+              <>
+                <div className="flex items-center justify-between pt-3 border-t border-dark-700">
+                  <span className="text-dark-400">Earnings ({payoutMethod === 'credit' ? 'Credit' : 'Cash'})</span>
+                  <span className="text-lg font-semibold text-primary-500">+${finalPayout.toFixed(2)}</span>
+                </div>
+                <div className="flex items-center justify-between">
+                  <span className="text-dark-400 text-sm">Pickup</span>
+                  <span className="text-sm font-medium text-primary-500">
+                    {qualifiesForFreePickup ? 'FREE' : '-$10.00'}
+                  </span>
+                </div>
+              </>
             )}
             {payForPickup && (
               <div className="flex items-center justify-between pt-3 border-t border-dark-700">
                 <span className="text-dark-400">Pickup Fee</span>
-                <span className="text-lg font-semibold text-white">$5.00</span>
+                <span className="text-lg font-semibold text-white">$10.00</span>
               </div>
             )}
           </div>
