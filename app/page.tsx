@@ -12,7 +12,16 @@ const MATERIAL_COEFFICIENTS: Record<string, number> = {
   'Silk': 3.5, 'Polyester': 0.5, 'Linen': 1.5, 'Cashmere': 5.0, 'Other': 1.0,
 }
 
-type BagItem = { id: number; material: string; weight: number; unit: 'lbs' | 'kg'; value: number; photoPreview: string | null }
+type BagItem = { id: number; material: string; weight: number; unit: 'lbs' | 'kg'; value: number; photoPreview: string | null; isPremium?: boolean; brand?: string; condition?: string }
+
+const BRAND_VALUES: Record<string, number> = {
+  'Nike': 18, 'Adidas': 16, 'North Face': 28, 'Patagonia': 32, 'Levi\'s': 22,
+  'Carhartt': 24, 'Ralph Lauren': 26, 'Vintage/Rare': 35, 'Other Brand': 15,
+}
+
+const CONDITION_MULTIPLIERS: Record<string, number> = {
+  'Like New': 1.0, 'Good': 0.75, 'Fair': 0.5,
+}
 
 type Screen = 'welcome' | 'onboarding' | 'main' | 'addItem' | 'bag' | 'deliveryChoice' | 'schedule' | 'dropoff' | 'confirmation' | 'cashout'
 type Tab = 'sell' | 'browse' | 'history' | 'profile'
@@ -59,6 +68,7 @@ export default function App() {
   const [nextId, setNextId] = useState(1)
 
   // Add item state
+  const [isPremium, setIsPremium] = useState(false)
   const [weight, setWeight] = useState(1)
   const [unit, setUnit] = useState<'lbs' | 'kg'>('lbs')
   const [material, setMaterial] = useState('')
@@ -66,6 +76,9 @@ export default function App() {
   const [customMaterial, setCustomMaterial] = useState('')
   const [photoPreview, setPhotoPreview] = useState<string | null>(null)
   const [payoutMethod, setPayoutMethod] = useState<'cash' | 'credit'>('cash')
+  const [selectedBrand, setSelectedBrand] = useState('')
+  const [selectedCondition, setSelectedCondition] = useState('')
+  const [showPremiumInfo, setShowPremiumInfo] = useState(false)
   const fileInputRef = useRef<HTMLInputElement>(null) // kept for type compat
 
   // Schedule state
@@ -87,7 +100,9 @@ export default function App() {
 
   const weightInLbs = unit === 'kg' ? weight * 2.205 : weight
   const materialCoef = MATERIAL_COEFFICIENTS[material] || (customMaterial ? MATERIAL_COEFFICIENTS['Other'] : 0)
-  const currentItemValue = materialCoef * weightInLbs
+  const baseItemValue = materialCoef * weightInLbs
+  const premiumValue = (BRAND_VALUES[selectedBrand] || 0) * (CONDITION_MULTIPLIERS[selectedCondition] || 0)
+  const currentItemValue = isPremium ? premiumValue + baseItemValue : baseItemValue
 
   const bagTotal = bag.reduce((sum, item) => sum + item.value, 0)
   const bagTotalCredit = bagTotal * 1.1
@@ -104,9 +119,15 @@ export default function App() {
 
   const addItemToBag = () => {
     if (!material || weight <= 0) return
-    setBag([...bag, { id: nextId, material: material === 'Other' ? (customMaterial || 'Other') : material, weight, unit, value: currentItemValue, photoPreview }])
+    if (isPremium && (!selectedBrand || !selectedCondition)) return
+    setBag([...bag, {
+      id: nextId, material: material === 'Other' ? (customMaterial || 'Other') : material,
+      weight, unit, value: currentItemValue, photoPreview,
+      isPremium, brand: isPremium ? selectedBrand : undefined, condition: isPremium ? selectedCondition : undefined,
+    }])
     setNextId(nextId + 1)
     setWeight(1); setUnit('lbs'); setMaterial(''); setShowMoreMaterials(false); setCustomMaterial(''); setPhotoPreview(null)
+    setIsPremium(false); setSelectedBrand(''); setSelectedCondition('')
     setScreen('bag')
   }
 
@@ -126,6 +147,7 @@ export default function App() {
 
   const resetSellFlow = () => {
     setBag([]); setWeight(1); setUnit('lbs'); setMaterial(''); setShowMoreMaterials(false); setCustomMaterial(''); setPhotoPreview(null)
+    setIsPremium(false); setSelectedBrand(''); setSelectedCondition('')
     setSelectedDate(''); setSelectedTime(''); setAddress(''); setSelectedDropoff(''); setPayoutMethod('cash')
     setScreen('main'); setTab('sell')
   }
@@ -503,6 +525,84 @@ export default function App() {
               )}
             </div>
 
+            {/* Premium Checkbox */}
+            <button onClick={() => {
+                if (!isPremium) { setShowPremiumInfo(true) }
+                else { setIsPremium(false); setSelectedBrand(''); setSelectedCondition('') }
+              }}
+              className={`w-full rounded-xl p-4 flex items-center gap-3 transition-all text-left ${isPremium ? 'bg-amber-500/15 border-2 border-amber-500/50' : 'bg-dark-800 border-2 border-transparent hover:bg-dark-700'}`}>
+              <div className={`w-5 h-5 rounded border-2 flex items-center justify-center flex-shrink-0 transition-all ${isPremium ? 'bg-amber-500 border-amber-500' : 'border-dark-500'}`}>
+                {isPremium && <Check className="w-3.5 h-3.5 text-black" />}
+              </div>
+              <Sparkles className={`w-5 h-5 flex-shrink-0 ${isPremium ? 'text-amber-400' : 'text-dark-500'}`} />
+              <div>
+                <p className={`text-sm font-semibold ${isPremium ? 'text-amber-300' : ''}`}>This is a branded / premium item</p>
+                <p className="text-dark-400 text-xs">Name brands in good condition are worth more</p>
+              </div>
+            </button>
+
+            {/* Premium Info Modal */}
+            {showPremiumInfo && (
+              <div className="fixed inset-0 bg-black/80 backdrop-blur-sm flex items-center justify-center z-50 px-6">
+                <div className="bg-dark-900 rounded-2xl p-6 max-w-sm w-full slide-up">
+                  <div className="flex items-center gap-2 mb-4">
+                    <Sparkles className="w-6 h-6 text-amber-400" />
+                    <h3 className="text-lg font-bold">Premium Pricing</h3>
+                  </div>
+                  <p className="text-dark-300 text-sm mb-4">
+                    Name-brand items in good condition are worth significantly more than standard pricing by weight alone.
+                  </p>
+                  <div className="bg-dark-800 rounded-xl p-4 mb-4 space-y-2.5">
+                    <div className="flex items-center justify-between text-sm">
+                      <span className="text-dark-400">Patagonia jacket, Like New</span>
+                      <span className="text-amber-400 font-semibold">~$35</span>
+                    </div>
+                    <div className="flex items-center justify-between text-sm">
+                      <span className="text-dark-400">Levi&apos;s jeans, Good</span>
+                      <span className="text-amber-400 font-semibold">~$18</span>
+                    </div>
+                    <div className="flex items-center justify-between text-sm">
+                      <span className="text-dark-400">Generic cotton tee (by weight)</span>
+                      <span className="text-dark-500 font-semibold">~$1</span>
+                    </div>
+                  </div>
+                  <p className="text-dark-500 text-xs mb-5">Select your brand and condition on the next step, and we&apos;ll give you an instant offer.</p>
+                  <button onClick={() => { setIsPremium(true); setShowPremiumInfo(false) }}
+                    className="w-full bg-amber-500 hover:bg-amber-400 text-black font-semibold py-3.5 rounded-xl transition-all">
+                    Got It
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* Brand & Condition (premium only) */}
+            {isPremium && (
+              <div className="space-y-4 fade-in">
+                <div>
+                  <label className="text-sm text-dark-400 mb-2 block">Brand</label>
+                  <div className="grid grid-cols-3 gap-2">
+                    {Object.keys(BRAND_VALUES).map(brand => (
+                      <button key={brand} onClick={() => setSelectedBrand(brand)}
+                        className={`py-2.5 px-2 rounded-xl text-xs font-medium transition-all ${selectedBrand === brand ? 'bg-amber-500 text-black' : 'bg-dark-800 text-dark-300 hover:bg-dark-700'}`}>
+                        {brand}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div>
+                  <label className="text-sm text-dark-400 mb-2 block">Condition</label>
+                  <div className="grid grid-cols-3 gap-2">
+                    {Object.keys(CONDITION_MULTIPLIERS).map(cond => (
+                      <button key={cond} onClick={() => setSelectedCondition(cond)}
+                        className={`py-3 px-3 rounded-xl text-sm font-medium transition-all ${selectedCondition === cond ? 'bg-amber-500 text-black' : 'bg-dark-800 text-dark-300 hover:bg-dark-700'}`}>
+                        {cond}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            )}
+
             {/* Weight */}
             <div>
               <div className="flex items-center justify-between mb-2">
@@ -563,21 +663,33 @@ export default function App() {
             </div>
 
             {/* Value preview */}
-            {material && weight > 0 && (
-              <div className="bg-gradient-to-br from-primary-900/50 to-dark-800 border border-primary-700/50 rounded-2xl p-5 text-center fade-in">
-                <p className="text-xs text-primary-400 uppercase tracking-wider mb-1">This Item&apos;s Value</p>
+            {material && weight > 0 && (isPremium ? (selectedBrand && selectedCondition) : true) && (
+              <div className={`rounded-2xl p-5 text-center fade-in ${isPremium
+                ? 'bg-gradient-to-br from-amber-900/40 to-dark-800 border border-amber-600/40'
+                : 'bg-gradient-to-br from-primary-900/50 to-dark-800 border border-primary-700/50'}`}>
+                {isPremium && <p className="text-amber-400 text-xs font-bold uppercase tracking-wider mb-1">Premium Item</p>}
+                <p className={`text-xs uppercase tracking-wider mb-1 ${isPremium ? 'text-amber-400/70' : 'text-primary-400'}`}>
+                  {isPremium ? `${selectedBrand} · ${selectedCondition}` : 'This Item\u2019s Value'}
+                </p>
                 <div className="flex items-center justify-center">
-                  <DollarSign className="w-7 h-7 text-primary-500" />
+                  <DollarSign className={`w-7 h-7 ${isPremium ? 'text-amber-400' : 'text-primary-500'}`} />
                   <span className="text-4xl font-bold">{currentItemValue.toFixed(2)}</span>
                 </div>
-                <p className="text-primary-400/60 text-xs mt-1">Guaranteed min: ${(currentItemValue * 0.7).toFixed(2)}</p>
+                {isPremium && (
+                  <p className="text-dark-400 text-xs mt-1">Brand: ${premiumValue.toFixed(2)} + Material: ${baseItemValue.toFixed(2)}</p>
+                )}
+                <p className={`text-xs mt-1 ${isPremium ? 'text-amber-400/50' : 'text-primary-400/60'}`}>
+                  Guaranteed min: ${(currentItemValue * 0.7).toFixed(2)}
+                </p>
               </div>
             )}
           </div>
 
           <div className="pt-4">
-            <button onClick={addItemToBag} disabled={!material || weight <= 0}
-              className="w-full bg-primary-600 hover:bg-primary-500 disabled:bg-dark-700 disabled:text-dark-500 text-white font-semibold py-4 rounded-2xl flex items-center justify-center gap-2 transition-all">
+            <button onClick={addItemToBag} disabled={!material || weight <= 0 || (isPremium && (!selectedBrand || !selectedCondition))}
+              className={`w-full font-semibold py-4 rounded-2xl flex items-center justify-center gap-2 transition-all disabled:bg-dark-700 disabled:text-dark-500 ${
+                isPremium ? 'bg-amber-500 hover:bg-amber-400 text-black' : 'bg-primary-600 hover:bg-primary-500 text-white'
+              }`}>
               <Plus className="w-5 h-5" /> Add to Bag
             </button>
           </div>
@@ -597,18 +709,21 @@ export default function App() {
 
           <div className="flex-1 overflow-y-auto space-y-3">
             {bag.map(item => (
-              <div key={item.id} className="bg-dark-800 rounded-xl p-4 flex items-center justify-between">
+              <div key={item.id} className={`rounded-xl p-4 flex items-center justify-between ${item.isPremium ? 'bg-amber-500/10 border border-amber-600/30' : 'bg-dark-800'}`}>
                 <div className="flex items-center gap-3">
-                  <div className="w-12 h-12 bg-dark-700 rounded-lg flex items-center justify-center">
+                  <div className="w-12 h-12 bg-dark-700 rounded-lg flex items-center justify-center overflow-hidden">
                     {item.photoPreview ? <img src={item.photoPreview} alt="" className="w-full h-full object-cover rounded-lg" /> : <Shirt className="w-6 h-6 text-dark-400" />}
                   </div>
                   <div>
-                    <p className="font-medium text-sm">{item.material}</p>
-                    <p className="text-dark-400 text-xs">{item.weight.toFixed(1)} {item.unit}</p>
+                    <div className="flex items-center gap-1.5">
+                      <p className="font-medium text-sm">{item.material}</p>
+                      {item.isPremium && <span className="text-[10px] font-bold bg-amber-500/20 text-amber-400 px-1.5 py-0.5 rounded">PREMIUM</span>}
+                    </div>
+                    <p className="text-dark-400 text-xs">{item.brand ? `${item.brand} · ${item.condition}` : `${item.weight.toFixed(1)} ${item.unit}`}</p>
                   </div>
                 </div>
                 <div className="flex items-center gap-3">
-                  <span className="text-primary-500 font-semibold">${item.value.toFixed(2)}</span>
+                  <span className={`font-semibold ${item.isPremium ? 'text-amber-400' : 'text-primary-500'}`}>${item.value.toFixed(2)}</span>
                   <button onClick={() => removeFromBag(item.id)} className="p-1.5 hover:bg-dark-700 rounded-lg transition-colors">
                     <Trash2 className="w-4 h-4 text-dark-500 hover:text-red-400" />
                   </button>
