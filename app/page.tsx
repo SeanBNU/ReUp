@@ -4,7 +4,8 @@ import { useState, useRef } from 'react'
 import {
   DollarSign, Shirt, Camera, ChevronRight, ChevronLeft, X, Check, MapPin, Clock, Calendar,
   Sparkles, CreditCard, Banknote, Info, Home as HomeIcon, ShoppingBag, History, User,
-  Plus, Trash2, Package, ArrowRight, Copy, Share2, ExternalLink, Search, Tag
+  Plus, Trash2, Package, ArrowRight, Copy, Share2, ExternalLink, Search, Tag,
+  Truck, Navigation, Phone, Star, TrendingUp, CircleDollarSign, BarChart3, AlertCircle
 } from 'lucide-react'
 
 const MATERIAL_COEFFICIENTS: Record<string, number> = {
@@ -57,11 +58,46 @@ const ONBOARDING_STEPS = [
   { title: 'Get Paid', desc: 'Schedule a free pickup or drop off at a location near you. Cash out via Venmo, PayPal, or bank.', icon: DollarSign },
 ]
 
+type DriverScreen = 'driverMain' | 'driverPickupDetail' | 'driverPickupComplete'
+type DriverTab = 'pickups' | 'earnings' | 'account'
+
+type DriverPickup = {
+  id: number; customer: string; address: string; items: number
+  time: string; payout: number; distance: string
+  status: 'available' | 'accepted' | 'picked_up' | 'delivered'
+  itemList: string[]
+}
+
+const DRIVER_PICKUPS: DriverPickup[] = [
+  { id: 1, customer: 'Alex M.', address: '45 Huntington Ave, Boston, MA', items: 3, time: '9:00 AM - 11:00 AM', payout: 8.50, distance: '0.8 mi', status: 'accepted', itemList: ['Denim (2.1 lbs)', 'Leather jacket (PREMIUM)', 'Cotton tee (0.5 lbs)'] },
+  { id: 2, customer: 'Jordan K.', address: '120 Tremont St, Boston, MA', items: 1, time: '11:00 AM - 1:00 PM', payout: 12.00, distance: '1.2 mi', status: 'available', itemList: ['Patagonia fleece (PREMIUM)'] },
+  { id: 3, customer: 'Sam T.', address: '85 Boylston St, Boston, MA', items: 5, time: '1:00 PM - 3:00 PM', payout: 15.00, distance: '2.1 mi', status: 'available', itemList: ['Wool sweater (1.8 lbs)', 'Silk blouse (0.4 lbs)', 'Denim x2 (3.5 lbs)', 'Cashmere scarf (0.3 lbs)'] },
+  { id: 4, customer: 'Casey R.', address: '200 Stuart St, Boston, MA', items: 2, time: '3:00 PM - 5:00 PM', payout: 6.50, distance: '0.5 mi', status: 'available', itemList: ['Cotton hoodie (1.2 lbs)', 'Polyester joggers (0.8 lbs)'] },
+]
+
+const DRIVER_COMPLETED = [
+  { date: 'Today', pickups: 2, earned: 18.50 },
+  { date: 'Yesterday', pickups: 4, earned: 42.00 },
+  { date: 'Mon, Feb 3', pickups: 3, earned: 28.75 },
+  { date: 'Sun, Feb 2', pickups: 5, earned: 55.00 },
+  { date: 'Sat, Feb 1', pickups: 2, earned: 19.50 },
+]
+
 export default function App() {
+  const [appMode, setAppMode] = useState<'none' | 'customer' | 'driver'>('none')
+
+  // Customer state
   const [screen, setScreen] = useState<Screen>('welcome')
   const [tab, setTab] = useState<Tab>('sell')
   const [showSettings, setShowSettings] = useState(false)
   const [onboardingStep, setOnboardingStep] = useState(0)
+
+  // Driver state
+  const [driverScreen, setDriverScreen] = useState<DriverScreen>('driverMain')
+  const [driverTab, setDriverTab] = useState<DriverTab>('pickups')
+  const [driverPickups, setDriverPickups] = useState<DriverPickup[]>(DRIVER_PICKUPS)
+  const [selectedPickup, setSelectedPickup] = useState<DriverPickup | null>(null)
+  const [driverShowSettings, setDriverShowSettings] = useState(false)
 
   // Bag state
   const [bag, setBag] = useState<BagItem[]>([])
@@ -159,12 +195,27 @@ export default function App() {
 
   const statusColor = (s: string) => s === 'Paid Out' ? 'text-primary-500' : s === 'Picked Up' ? 'text-blue-400' : 'text-yellow-400'
 
+  // Driver helpers
+  const driverTodayEarnings = driverPickups.filter(p => p.status === 'delivered' || p.status === 'picked_up').reduce((s, p) => s + p.payout, 0)
+  const driverTodayCompleted = driverPickups.filter(p => p.status === 'delivered' || p.status === 'picked_up').length
+  const driverWeekEarnings = DRIVER_COMPLETED.reduce((s, d) => s + d.earned, 0)
+  const driverWeekPickups = DRIVER_COMPLETED.reduce((s, d) => s + d.pickups, 0)
+  const driverBalance = 163.75
+
+  const acceptPickup = (id: number) => {
+    setDriverPickups(driverPickups.map(p => p.id === id ? { ...p, status: 'accepted' as const } : p))
+  }
+  const markPickedUp = (id: number) => {
+    setDriverPickups(driverPickups.map(p => p.id === id ? { ...p, status: 'picked_up' as const } : p))
+    setDriverScreen('driverPickupComplete')
+  }
+
   // ========== RENDER ==========
   return (
     <main className="min-h-screen max-w-lg mx-auto flex flex-col relative" style={{ minHeight: '100dvh' }}>
 
       {/* ===== WELCOME ===== */}
-      {screen === 'welcome' && (
+      {appMode === 'none' && (
         <div className="flex-1 flex flex-col items-center justify-center px-8 fade-in">
           <div className="mb-8">
             <div className="w-24 h-24 bg-primary-600 rounded-3xl flex items-center justify-center mx-auto mb-6 shadow-lg shadow-primary-600/30">
@@ -173,16 +224,21 @@ export default function App() {
             <h1 className="text-4xl font-bold text-center mb-2">Welcome to <span className="text-primary-500">ReUp</span></h1>
             <p className="text-dark-400 text-center text-lg">Turn your closet into cash.</p>
           </div>
-          <button onClick={() => { setScreen('onboarding'); setOnboardingStep(0) }}
+          <button onClick={() => { setAppMode('customer'); setScreen('onboarding'); setOnboardingStep(0) }}
             className="w-full bg-primary-600 hover:bg-primary-500 text-white font-bold py-4 px-8 rounded-2xl text-lg transition-all active:scale-[0.98]">
             Sign Into Demo
+          </button>
+          <button onClick={() => { setAppMode('driver'); setDriverScreen('driverMain'); setDriverTab('pickups') }}
+            className="w-full bg-dark-800 hover:bg-dark-700 border border-dark-600 text-white font-bold py-4 px-8 rounded-2xl text-lg transition-all active:scale-[0.98] mt-3 flex items-center justify-center gap-3">
+            <Truck className="w-5 h-5 text-primary-500" />
+            Gig Worker Sign In
           </button>
           <p className="text-dark-600 text-xs mt-6">v1.0 MVP Demo</p>
         </div>
       )}
 
       {/* ===== ONBOARDING ===== */}
-      {screen === 'onboarding' && (
+      {appMode === 'customer' && screen === 'onboarding' && (
         <div className="flex-1 flex flex-col px-8 py-12 fade-in">
           {/* Progress dots */}
           <div className="flex justify-center gap-2 mb-8 mt-2">
@@ -234,7 +290,7 @@ export default function App() {
       )}
 
       {/* ===== MAIN APP (tabs) ===== */}
-      {screen === 'main' && (
+      {appMode === 'customer' && screen === 'main' && (
         <div className="flex-1 flex flex-col pb-20 fade-in">
 
           {/* SELL TAB (landing) */}
@@ -455,7 +511,7 @@ export default function App() {
                   </button>
                 ))}
               </div>
-              <button onClick={() => { setScreen('welcome'); setShowSettings(false) }}
+              <button onClick={() => { setAppMode('none'); setScreen('welcome'); setShowSettings(false) }}
                 className="w-full mt-6 bg-dark-800 hover:bg-dark-700 rounded-xl px-4 py-3.5 text-red-400 text-sm font-medium transition-all">
                 Sign Out
               </button>
@@ -483,7 +539,7 @@ export default function App() {
       )}
 
       {/* ===== ADD ITEM ===== */}
-      {screen === 'addItem' && (
+      {appMode === 'customer' && screen === 'addItem' && (
         <div className="flex-1 flex flex-col px-6 py-6 fade-in overflow-y-auto">
           <div className="flex items-center justify-between mb-5">
             <button onClick={() => bag.length > 0 ? setScreen('bag') : setScreen('main')} className="p-2 -ml-2 hover:bg-dark-800 rounded-full transition-colors">
@@ -697,7 +753,7 @@ export default function App() {
       )}
 
       {/* ===== BAG ===== */}
-      {screen === 'bag' && (
+      {appMode === 'customer' && screen === 'bag' && (
         <div className="flex-1 flex flex-col px-6 py-6 fade-in">
           <div className="flex items-center justify-between mb-5">
             <button onClick={() => setScreen('main')} className="p-2 -ml-2 hover:bg-dark-800 rounded-full transition-colors">
@@ -758,7 +814,7 @@ export default function App() {
       )}
 
       {/* ===== DELIVERY CHOICE ===== */}
-      {screen === 'deliveryChoice' && (
+      {appMode === 'customer' && screen === 'deliveryChoice' && (
         <div className="flex-1 flex flex-col px-6 py-6 fade-in">
           <div className="flex items-center justify-between mb-5">
             <button onClick={() => setScreen('bag')} className="p-2 -ml-2 hover:bg-dark-800 rounded-full transition-colors">
@@ -828,7 +884,7 @@ export default function App() {
       )}
 
       {/* ===== SCHEDULE PICKUP ===== */}
-      {screen === 'schedule' && (
+      {appMode === 'customer' && screen === 'schedule' && (
         <div className="flex-1 flex flex-col px-6 py-6 fade-in">
           <div className="flex items-center justify-between mb-5">
             <button onClick={() => setScreen('deliveryChoice')} className="p-2 -ml-2 hover:bg-dark-800 rounded-full transition-colors">
@@ -890,7 +946,7 @@ export default function App() {
       )}
 
       {/* ===== DROP-OFF ===== */}
-      {screen === 'dropoff' && (
+      {appMode === 'customer' && screen === 'dropoff' && (
         <div className="flex-1 flex flex-col px-6 py-6 fade-in">
           <div className="flex items-center justify-between mb-5">
             <button onClick={() => setScreen('deliveryChoice')} className="p-2 -ml-2 hover:bg-dark-800 rounded-full transition-colors">
@@ -926,7 +982,7 @@ export default function App() {
       )}
 
       {/* ===== CONFIRMATION ===== */}
-      {screen === 'confirmation' && (
+      {appMode === 'customer' && screen === 'confirmation' && (
         <div className="flex-1 flex flex-col items-center justify-center px-6 py-8 fade-in">
           <div className="w-20 h-20 bg-primary-600 rounded-full flex items-center justify-center mb-6">
             <Check className="w-10 h-10 text-white" />
@@ -973,7 +1029,7 @@ export default function App() {
       )}
 
       {/* ===== CASH OUT ===== */}
-      {screen === 'cashout' && (
+      {appMode === 'customer' && screen === 'cashout' && (
         <div className="flex-1 flex flex-col px-6 py-6 fade-in">
           <div className="flex items-center justify-between mb-5">
             <button onClick={() => setScreen('main')} className="p-2 -ml-2 hover:bg-dark-800 rounded-full transition-colors">
@@ -1041,6 +1097,419 @@ export default function App() {
           )}
         </div>
       )}
+      {/* ===== DRIVER: MAIN (tabs) ===== */}
+      {appMode === 'driver' && driverScreen === 'driverMain' && (
+        <div className="flex-1 flex flex-col pb-20 fade-in">
+
+          {/* PICKUPS TAB */}
+          {driverTab === 'pickups' && !driverShowSettings && (
+            <div className="flex-1 flex flex-col px-6 py-6 overflow-y-auto">
+              <div className="flex items-center justify-between mb-2">
+                <div className="flex items-center gap-2">
+                  <Truck className="w-6 h-6 text-primary-500" />
+                  <span className="text-lg font-bold">ReUp <span className="text-dark-400 font-normal text-sm">Driver</span></span>
+                </div>
+                <div className="flex items-center gap-1.5 bg-dark-800 border border-dark-700 rounded-full pl-3 pr-3 py-1.5">
+                  <div className="w-2 h-2 bg-primary-500 rounded-full animate-pulse" />
+                  <span className="text-sm font-semibold text-primary-400">Online</span>
+                </div>
+              </div>
+
+              {/* Today summary strip */}
+              <div className="grid grid-cols-3 gap-2 mb-5">
+                <div className="bg-dark-800/60 rounded-xl p-3 text-center">
+                  <p className="text-dark-500 text-[10px] uppercase tracking-wider">Today</p>
+                  <p className="text-lg font-bold text-primary-500">${driverTodayEarnings.toFixed(2)}</p>
+                </div>
+                <div className="bg-dark-800/60 rounded-xl p-3 text-center">
+                  <p className="text-dark-500 text-[10px] uppercase tracking-wider">Completed</p>
+                  <p className="text-lg font-bold">{driverTodayCompleted}</p>
+                </div>
+                <div className="bg-dark-800/60 rounded-xl p-3 text-center">
+                  <p className="text-dark-500 text-[10px] uppercase tracking-wider">Available</p>
+                  <p className="text-lg font-bold text-yellow-400">{driverPickups.filter(p => p.status === 'available').length}</p>
+                </div>
+              </div>
+
+              {/* Accepted pickups first */}
+              {driverPickups.filter(p => p.status === 'accepted').length > 0 && (
+                <div className="mb-4">
+                  <p className="text-xs text-primary-400 uppercase tracking-wider font-bold mb-2">Your Active Pickups</p>
+                  <div className="space-y-3">
+                    {driverPickups.filter(p => p.status === 'accepted').map(pickup => (
+                      <button key={pickup.id} onClick={() => { setSelectedPickup(pickup); setDriverScreen('driverPickupDetail') }}
+                        className="w-full bg-primary-600/15 border border-primary-600/40 rounded-2xl p-4 text-left transition-all hover:bg-primary-600/20">
+                        <div className="flex items-start justify-between mb-2">
+                          <div className="flex items-center gap-2">
+                            <div className="w-9 h-9 bg-primary-600/30 rounded-xl flex items-center justify-center">
+                              <Package className="w-4 h-4 text-primary-400" />
+                            </div>
+                            <div>
+                              <p className="font-semibold text-sm">{pickup.customer}</p>
+                              <p className="text-dark-400 text-xs">{pickup.time}</p>
+                            </div>
+                          </div>
+                          <span className="text-primary-500 font-bold">${pickup.payout.toFixed(2)}</span>
+                        </div>
+                        <div className="flex items-center gap-2 text-xs text-dark-300">
+                          <MapPin className="w-3 h-3 text-dark-500" />
+                          <span className="truncate">{pickup.address}</span>
+                        </div>
+                        <div className="flex items-center justify-between mt-2">
+                          <span className="text-xs text-dark-500">{pickup.items} item{pickup.items > 1 ? 's' : ''} · {pickup.distance}</span>
+                          <span className="text-xs text-primary-400 font-medium flex items-center gap-1">
+                            View Details <ChevronRight className="w-3 h-3" />
+                          </span>
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Available pickups */}
+              <div>
+                <p className="text-xs text-dark-400 uppercase tracking-wider font-bold mb-2">Available Pickups</p>
+                <div className="space-y-3">
+                  {driverPickups.filter(p => p.status === 'available').map(pickup => (
+                    <div key={pickup.id} className="bg-dark-800 rounded-2xl p-4">
+                      <div className="flex items-start justify-between mb-2">
+                        <div className="flex items-center gap-2">
+                          <div className="w-9 h-9 bg-dark-700 rounded-xl flex items-center justify-center">
+                            <Package className="w-4 h-4 text-dark-400" />
+                          </div>
+                          <div>
+                            <p className="font-semibold text-sm">{pickup.customer}</p>
+                            <p className="text-dark-400 text-xs">{pickup.time}</p>
+                          </div>
+                        </div>
+                        <span className="text-primary-500 font-bold">${pickup.payout.toFixed(2)}</span>
+                      </div>
+                      <div className="flex items-center gap-2 text-xs text-dark-400 mb-3">
+                        <MapPin className="w-3 h-3" />
+                        <span className="truncate">{pickup.address}</span>
+                        <span className="text-dark-600">·</span>
+                        <span>{pickup.distance}</span>
+                      </div>
+                      <div className="flex gap-2">
+                        <button onClick={() => { setSelectedPickup(pickup); setDriverScreen('driverPickupDetail') }}
+                          className="flex-1 bg-dark-700 hover:bg-dark-600 text-sm font-medium py-2.5 rounded-xl transition-all">
+                          Details
+                        </button>
+                        <button onClick={() => acceptPickup(pickup.id)}
+                          className="flex-1 bg-primary-600 hover:bg-primary-500 text-white text-sm font-semibold py-2.5 rounded-xl transition-all">
+                          Accept
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                  {driverPickups.filter(p => p.status === 'available').length === 0 && (
+                    <div className="bg-dark-800/40 rounded-2xl p-8 text-center">
+                      <Package className="w-10 h-10 text-dark-600 mx-auto mb-3" />
+                      <p className="text-dark-400 text-sm">No available pickups right now</p>
+                      <p className="text-dark-600 text-xs mt-1">New pickups appear as customers schedule them</p>
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* EARNINGS TAB */}
+          {driverTab === 'earnings' && !driverShowSettings && (
+            <div className="flex-1 px-6 py-6 overflow-y-auto">
+              <h1 className="text-xl font-bold mb-5">Earnings</h1>
+
+              {/* Big balance card */}
+              <div className="bg-gradient-to-br from-primary-900/40 to-dark-800 border border-primary-800/30 rounded-2xl p-5 mb-5">
+                <p className="text-dark-400 text-xs uppercase tracking-wider mb-1">Total Balance</p>
+                <div className="flex items-baseline gap-1 mb-1">
+                  <span className="text-primary-500 text-xl">$</span>
+                  <span className="text-4xl font-bold">{driverBalance.toFixed(2)}</span>
+                </div>
+                <p className="text-dark-500 text-xs">Available for instant cashout</p>
+              </div>
+
+              {/* This week stats */}
+              <div className="grid grid-cols-2 gap-3 mb-5">
+                <div className="bg-dark-800 rounded-xl p-4">
+                  <div className="flex items-center gap-2 mb-2">
+                    <TrendingUp className="w-4 h-4 text-primary-500" />
+                    <p className="text-dark-500 text-xs">This Week</p>
+                  </div>
+                  <p className="text-2xl font-bold text-primary-500">${driverWeekEarnings.toFixed(2)}</p>
+                </div>
+                <div className="bg-dark-800 rounded-xl p-4">
+                  <div className="flex items-center gap-2 mb-2">
+                    <Package className="w-4 h-4 text-primary-500" />
+                    <p className="text-dark-500 text-xs">Pickups</p>
+                  </div>
+                  <p className="text-2xl font-bold">{driverWeekPickups}</p>
+                </div>
+              </div>
+
+              <p className="text-xs text-dark-400 uppercase tracking-wider font-bold mb-3">Recent Days</p>
+              <div className="space-y-2">
+                {DRIVER_COMPLETED.map((day, i) => (
+                  <div key={i} className="bg-dark-800 rounded-xl px-4 py-3 flex items-center justify-between">
+                    <div>
+                      <p className="text-sm font-medium">{day.date}</p>
+                      <p className="text-dark-500 text-xs">{day.pickups} pickup{day.pickups > 1 ? 's' : ''}</p>
+                    </div>
+                    <span className="text-primary-500 font-semibold">${day.earned.toFixed(2)}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* ACCOUNT TAB */}
+          {driverTab === 'account' && !driverShowSettings && (
+            <div className="flex-1 px-6 py-6 overflow-y-auto">
+              <div className="flex items-center justify-between mb-5">
+                <h1 className="text-xl font-bold">Account</h1>
+                <button onClick={() => setDriverShowSettings(true)}
+                  className="p-2 hover:bg-dark-800 rounded-full transition-colors text-dark-400 hover:text-white">
+                  <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg>
+                </button>
+              </div>
+
+              {/* Driver card */}
+              <div className="bg-dark-800 rounded-xl p-4 flex items-center gap-4 mb-5">
+                <div className="w-14 h-14 bg-primary-600 rounded-full flex items-center justify-center text-xl font-bold">D</div>
+                <div>
+                  <p className="font-semibold">Demo Driver</p>
+                  <div className="flex items-center gap-2 mt-0.5">
+                    <div className="flex items-center gap-1">
+                      <Star className="w-3.5 h-3.5 text-yellow-400 fill-yellow-400" />
+                      <span className="text-sm text-dark-300">4.9</span>
+                    </div>
+                    <span className="text-dark-600">·</span>
+                    <span className="text-sm text-dark-400">127 pickups</span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Quick stats */}
+              <div className="grid grid-cols-3 gap-2 mb-5">
+                <div className="bg-dark-800/60 rounded-xl p-3 text-center">
+                  <p className="text-dark-500 text-[10px] uppercase">Rating</p>
+                  <p className="text-lg font-bold text-yellow-400">4.9</p>
+                </div>
+                <div className="bg-dark-800/60 rounded-xl p-3 text-center">
+                  <p className="text-dark-500 text-[10px] uppercase">Lifetime</p>
+                  <p className="text-lg font-bold text-primary-500">$1,847</p>
+                </div>
+                <div className="bg-dark-800/60 rounded-xl p-3 text-center">
+                  <p className="text-dark-500 text-[10px] uppercase">Pickups</p>
+                  <p className="text-lg font-bold">127</p>
+                </div>
+              </div>
+
+              {/* Payout methods */}
+              <p className="text-xs text-dark-400 uppercase tracking-wider font-bold mb-2">Payout Method</p>
+              <div className="bg-dark-800 rounded-xl p-4 flex items-center justify-between mb-4">
+                <div className="flex items-center gap-3">
+                  <Banknote className="w-5 h-5 text-primary-500" />
+                  <div>
+                    <p className="text-sm font-medium">Direct Deposit</p>
+                    <p className="text-dark-500 text-xs">••••4521 · Weekly on Fridays</p>
+                  </div>
+                </div>
+                <Check className="w-4 h-4 text-primary-500" />
+              </div>
+
+              {/* Vehicle */}
+              <p className="text-xs text-dark-400 uppercase tracking-wider font-bold mb-2">Vehicle</p>
+              <div className="bg-dark-800 rounded-xl p-4 flex items-center gap-3">
+                <Truck className="w-5 h-5 text-dark-400" />
+                <div>
+                  <p className="text-sm font-medium">2022 Honda Civic</p>
+                  <p className="text-dark-500 text-xs">License: ABC-1234</p>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* DRIVER SETTINGS */}
+          {driverShowSettings && (
+            <div className="flex-1 px-6 py-6 overflow-y-auto fade-in">
+              <div className="flex items-center justify-between mb-5">
+                <button onClick={() => setDriverShowSettings(false)} className="p-2 -ml-2 hover:bg-dark-800 rounded-full transition-colors">
+                  <ChevronLeft className="w-5 h-5" />
+                </button>
+                <h1 className="text-lg font-semibold">Settings</h1>
+                <div className="w-9" />
+              </div>
+              <div className="space-y-2">
+                {['Payout Settings', 'Vehicle Info', 'Notifications', 'Help & Support', 'Terms of Service'].map(item => (
+                  <button key={item} className="w-full bg-dark-800 hover:bg-dark-700 rounded-xl px-4 py-3.5 flex items-center justify-between transition-all text-left">
+                    <span className="text-sm">{item}</span>
+                    <ChevronRight className="w-4 h-4 text-dark-500" />
+                  </button>
+                ))}
+              </div>
+              <button onClick={() => { setAppMode('none'); setDriverShowSettings(false) }}
+                className="w-full mt-6 bg-dark-800 hover:bg-dark-700 rounded-xl px-4 py-3.5 text-red-400 text-sm font-medium transition-all">
+                Sign Out
+              </button>
+            </div>
+          )}
+
+          {/* Driver Bottom Nav */}
+          <div className="fixed bottom-0 left-0 right-0 bg-dark-900/95 backdrop-blur border-t border-dark-800 z-40">
+            <div className="max-w-lg mx-auto flex">
+              {([
+                { key: 'pickups' as DriverTab, icon: Package, label: 'Pickups' },
+                { key: 'earnings' as DriverTab, icon: CircleDollarSign, label: 'Earnings' },
+                { key: 'account' as DriverTab, icon: User, label: 'Account' },
+              ]).map(t => (
+                <button key={t.key} onClick={() => { setDriverTab(t.key); setDriverShowSettings(false) }}
+                  className={`flex-1 flex flex-col items-center py-3 transition-colors ${driverTab === t.key ? 'text-primary-500' : 'text-dark-500 hover:text-dark-300'}`}>
+                  <t.icon className="w-5 h-5 mb-1" />
+                  <span className="text-xs">{t.label}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ===== DRIVER: PICKUP DETAIL ===== */}
+      {appMode === 'driver' && driverScreen === 'driverPickupDetail' && selectedPickup && (
+        <div className="flex-1 flex flex-col px-6 py-6 fade-in">
+          <div className="flex items-center justify-between mb-5">
+            <button onClick={() => setDriverScreen('driverMain')} className="p-2 -ml-2 hover:bg-dark-800 rounded-full transition-colors">
+              <ChevronLeft className="w-5 h-5" />
+            </button>
+            <h2 className="text-lg font-semibold">Pickup Details</h2>
+            <div className="w-9" />
+          </div>
+
+          {/* Status badge */}
+          <div className="flex justify-center mb-4">
+            <span className={`px-3 py-1 rounded-full text-xs font-bold uppercase tracking-wider ${
+              selectedPickup.status === 'accepted' ? 'bg-primary-600/20 text-primary-400' : 'bg-yellow-600/20 text-yellow-400'
+            }`}>
+              {selectedPickup.status === 'accepted' ? 'Accepted' : 'Available'}
+            </span>
+          </div>
+
+          {/* Customer + payout */}
+          <div className="bg-dark-800 rounded-2xl p-5 mb-4">
+            <div className="flex items-center justify-between mb-4">
+              <div className="flex items-center gap-3">
+                <div className="w-12 h-12 bg-dark-700 rounded-full flex items-center justify-center text-lg font-bold">
+                  {selectedPickup.customer.charAt(0)}
+                </div>
+                <div>
+                  <p className="font-semibold">{selectedPickup.customer}</p>
+                  <p className="text-dark-400 text-xs">{selectedPickup.items} item{selectedPickup.items > 1 ? 's' : ''}</p>
+                </div>
+              </div>
+              <div className="text-right">
+                <p className="text-primary-500 text-2xl font-bold">${selectedPickup.payout.toFixed(2)}</p>
+                <p className="text-dark-500 text-xs">Payout</p>
+              </div>
+            </div>
+
+            <div className="space-y-3 pt-3 border-t border-dark-700">
+              <div className="flex items-start gap-3">
+                <MapPin className="w-4 h-4 text-primary-500 flex-shrink-0 mt-0.5" />
+                <div>
+                  <p className="text-sm">{selectedPickup.address}</p>
+                  <p className="text-dark-500 text-xs">{selectedPickup.distance} away</p>
+                </div>
+              </div>
+              <div className="flex items-center gap-3">
+                <Clock className="w-4 h-4 text-primary-500 flex-shrink-0" />
+                <p className="text-sm">{selectedPickup.time}</p>
+              </div>
+            </div>
+          </div>
+
+          {/* Items list */}
+          <div className="mb-4">
+            <p className="text-xs text-dark-400 uppercase tracking-wider font-bold mb-2">Items to Pick Up</p>
+            <div className="bg-dark-800 rounded-xl divide-y divide-dark-700">
+              {selectedPickup.itemList.map((item, i) => (
+                <div key={i} className="px-4 py-3 flex items-center gap-3">
+                  <Shirt className="w-4 h-4 text-dark-500" />
+                  <span className="text-sm">{item}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* Reminder */}
+          <div className="bg-dark-800/60 rounded-xl p-3 flex items-start gap-2 mb-4">
+            <AlertCircle className="w-4 h-4 text-primary-500 flex-shrink-0 mt-0.5" />
+            <p className="text-dark-400 text-xs">Verify items match the listing before marking as picked up. Check weight and material type.</p>
+          </div>
+
+          {/* Action buttons */}
+          <div className="mt-auto space-y-3">
+            {selectedPickup.status === 'available' && (
+              <button onClick={() => {
+                  acceptPickup(selectedPickup.id)
+                  setSelectedPickup({ ...selectedPickup, status: 'accepted' })
+                }}
+                className="w-full bg-primary-600 hover:bg-primary-500 text-white font-semibold py-4 rounded-2xl flex items-center justify-center gap-2 transition-all">
+                <Check className="w-5 h-5" /> Accept Pickup
+              </button>
+            )}
+            {selectedPickup.status === 'accepted' && (
+              <>
+                <button onClick={() => {}}
+                  className="w-full bg-dark-800 hover:bg-dark-700 border border-dark-600 text-white font-semibold py-4 rounded-2xl flex items-center justify-center gap-2 transition-all">
+                  <Navigation className="w-5 h-5 text-primary-500" /> Start Navigation
+                </button>
+                <button onClick={() => {
+                    const pickup = driverPickups.find(p => p.id === selectedPickup.id)
+                    if (pickup) {
+                      markPickedUp(selectedPickup.id)
+                      setSelectedPickup({ ...selectedPickup, status: 'picked_up' })
+                    }
+                  }}
+                  className="w-full bg-primary-600 hover:bg-primary-500 text-white font-semibold py-4 rounded-2xl flex items-center justify-center gap-2 transition-all">
+                  <Package className="w-5 h-5" /> Mark as Picked Up
+                </button>
+              </>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* ===== DRIVER: PICKUP COMPLETE ===== */}
+      {appMode === 'driver' && driverScreen === 'driverPickupComplete' && selectedPickup && (
+        <div className="flex-1 flex flex-col items-center justify-center px-6 py-8 fade-in">
+          <div className="w-20 h-20 bg-primary-600 rounded-full flex items-center justify-center mb-6">
+            <Check className="w-10 h-10 text-white" />
+          </div>
+          <h2 className="text-2xl font-bold mb-2 text-center">Pickup Complete!</h2>
+          <p className="text-dark-400 text-center mb-2 text-sm">
+            Picked up {selectedPickup.items} item{selectedPickup.items > 1 ? 's' : ''} from {selectedPickup.customer}
+          </p>
+          <p className="text-primary-500 text-2xl font-bold mb-6">+${selectedPickup.payout.toFixed(2)}</p>
+
+          <div className="w-full max-w-sm bg-dark-800/50 border border-dark-700 rounded-2xl p-4 space-y-3 mb-6">
+            <div className="flex items-center justify-between">
+              <span className="text-dark-400 text-sm">Deliver to</span>
+              <span className="font-medium text-sm">Ruggles Station Hub</span>
+            </div>
+            <div className="flex items-center justify-between">
+              <span className="text-dark-400 text-sm">Drop-off deadline</span>
+              <span className="font-medium text-sm">End of shift</span>
+            </div>
+          </div>
+
+          <button onClick={() => { setDriverScreen('driverMain'); setSelectedPickup(null) }}
+            className="w-full max-w-sm bg-primary-600 hover:bg-primary-500 text-white font-semibold py-4 rounded-2xl transition-all">
+            Back to Pickups
+          </button>
+        </div>
+      )}
+
     </main>
   )
 }
